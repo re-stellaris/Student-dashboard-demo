@@ -2,10 +2,12 @@ package com.ruoyi.education.planning.service;
 
 import java.util.List;
 import com.ruoyi.education.planning.domain.EduStudyPlan;
+import com.ruoyi.education.planning.dto.CurrentPlanVO;
 import com.ruoyi.education.planning.dto.PlanDetailVO;
 import com.ruoyi.education.planning.dto.PlanItemBody;
 import com.ruoyi.education.planning.dto.PlanRecommendBody;
 import com.ruoyi.education.planning.dto.PlanSaveBody;
+import com.ruoyi.education.planning.dto.PlanSyncBody;
 import com.ruoyi.education.planning.dto.PlanValidateBody;
 import com.ruoyi.education.planning.dto.PlanValidationResult;
 import com.ruoyi.education.planning.dto.RecommendedCourse;
@@ -36,6 +38,22 @@ public interface IEduPlanningService
      * @return 规划详情
      */
     PlanDetailVO selectPlanDetail(Long planId);
+
+    /**
+     * 查询当前学期的学习计划（学生端课程篮的服务端形态）。
+     *
+     * @param termId 学期ID；为空时取当前学期
+     * @return 课程篮视图；该学期尚无计划时返回 null
+     */
+    CurrentPlanVO selectCurrentPlan(Long termId);
+
+    /**
+     * 用课程代码覆盖式同步当前学期计划（不存在则自动建草稿）。
+     *
+     * @param body 入参（termId、courseCodes）
+     * @return 同步后的课程篮视图
+     */
+    CurrentPlanVO syncCurrentPlan(PlanSyncBody body);
 
     /**
      * 新建规划草稿。

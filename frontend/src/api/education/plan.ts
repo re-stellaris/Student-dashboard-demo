@@ -1,6 +1,7 @@
 import request from '@/utils/request'
 import type { AjaxResult, TableDataInfo } from '@/types'
 import type {
+  CurrentPlan,
   EduPlanDetail,
   EduPlanItemInput,
   EduStudyPlan,
@@ -10,6 +11,24 @@ import type {
   PlanValidationResult,
   RecommendedCourse
 } from '@/types/education'
+
+// 查询当前学期的学习计划（课程篮）；data 为 null 表示该学期还没有计划
+export function getCurrentPlan(termId?: number): Promise<AjaxResult<CurrentPlan | null>> {
+  return request({
+    url: '/edu/plans/current',
+    method: 'get',
+    params: termId == null ? undefined : { termId }
+  })
+}
+
+// 用课程代码覆盖式同步课程篮（学期无计划时后端自动建草稿）
+export function syncCurrentPlan(courseCodes: string[], termId?: number): Promise<AjaxResult<CurrentPlan>> {
+  return request({
+    url: '/edu/plans/current/items',
+    method: 'put',
+    data: { termId, courseCodes }
+  })
+}
 
 // 查询规划列表（学生仅本人）
 export function listPlan(query?: PlanQuery): Promise<TableDataInfo<EduStudyPlan>> {

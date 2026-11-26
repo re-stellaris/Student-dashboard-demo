@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.annotation.Log;
 import com.ruoyi.common.core.controller.BaseController;
@@ -20,6 +21,7 @@ import com.ruoyi.education.planning.domain.EduStudyPlan;
 import com.ruoyi.education.planning.dto.PlanItemBody;
 import com.ruoyi.education.planning.dto.PlanRecommendBody;
 import com.ruoyi.education.planning.dto.PlanSaveBody;
+import com.ruoyi.education.planning.dto.PlanSyncBody;
 import com.ruoyi.education.planning.dto.PlanValidateBody;
 import com.ruoyi.education.planning.service.IEduPlanningService;
 
@@ -61,6 +63,29 @@ public class EduStudyPlanController extends BaseController
     public AjaxResult getInfo(@PathVariable("planId") Long planId)
     {
         return success(planningService.selectPlanDetail(planId));
+    }
+
+    /**
+     * 查询当前学期的学习计划（学生端课程篮）。
+     *
+     * <p>返回 null 表示该学期还没有计划；前端据此决定是否显示“空课程篮”。</p>
+     */
+    @PreAuthorize("@ss.hasPermi('edu:plan:list')")
+    @GetMapping("/current")
+    public AjaxResult current(@RequestParam(value = "termId", required = false) Long termId)
+    {
+        return success(planningService.selectCurrentPlan(termId));
+    }
+
+    /**
+     * 同步当前学期计划：用课程代码覆盖式保存课程篮（学期无计划时自动建草稿）。
+     */
+    @PreAuthorize("@ss.hasPermi('edu:plan:add')")
+    @Log(title = "学习规划", businessType = BusinessType.UPDATE)
+    @PutMapping("/current/items")
+    public AjaxResult syncCurrent(@Validated @RequestBody PlanSyncBody body)
+    {
+        return success(planningService.syncCurrentPlan(body));
     }
 
     /**

@@ -18,16 +18,20 @@ import com.ruoyi.education.common.enums.PlanItemStatus;
 import com.ruoyi.education.common.enums.PlanStatus;
 import com.ruoyi.education.planning.domain.EduStudyPlan;
 import com.ruoyi.education.planning.domain.EduStudyPlanItem;
+import com.ruoyi.education.planning.dto.BasketCourseVO;
+import com.ruoyi.education.planning.dto.CurrentPlanVO;
 import com.ruoyi.education.planning.dto.PlanDetailVO;
 import com.ruoyi.education.planning.dto.PlanItemBody;
 import com.ruoyi.education.planning.dto.PlanItemValidation;
 import com.ruoyi.education.planning.dto.PlanRecommendBody;
 import com.ruoyi.education.planning.dto.PlanSaveBody;
+import com.ruoyi.education.planning.dto.PlanSyncBody;
 import com.ruoyi.education.planning.dto.PlanValidateBody;
 import com.ruoyi.education.planning.dto.PlanValidationResult;
 import com.ruoyi.education.planning.dto.RecommendedCourse;
 import com.ruoyi.education.planning.mapper.EduStudyPlanItemMapper;
 import com.ruoyi.education.planning.mapper.EduStudyPlanMapper;
+import com.ruoyi.education.planning.mapper.PlanBasketMapper;
 import com.ruoyi.education.planning.rule.CurriculumRule;
 import com.ruoyi.education.planning.rule.PlanCourse;
 import com.ruoyi.education.planning.rule.PlanRuleEngine;
@@ -72,12 +76,16 @@ public class EduPlanningServiceImpl implements IEduPlanningService
 
     private final OfferingPort offeringPort;
 
+    /** 课程篮只读查询：课程代码 → 课程卡片、当前学期解析 */
+    private final PlanBasketMapper basketMapper;
+
     /** 纯计算规则引擎（无状态，可直接复用） */
     private final PlanRuleEngine ruleEngine = new PlanRuleEngine();
 
     public EduPlanningServiceImpl(EduStudyPlanMapper planMapper, EduStudyPlanItemMapper itemMapper,
             StudentDirectoryPort studentDirectoryPort, CourseCatalogPort courseCatalogPort,
-            TranscriptPort transcriptPort, CurriculumPort curriculumPort, OfferingPort offeringPort)
+            TranscriptPort transcriptPort, CurriculumPort curriculumPort, OfferingPort offeringPort,
+            PlanBasketMapper basketMapper)
     {
         this.planMapper = planMapper;
         this.itemMapper = itemMapper;
@@ -86,6 +94,7 @@ public class EduPlanningServiceImpl implements IEduPlanningService
         this.transcriptPort = transcriptPort;
         this.curriculumPort = curriculumPort;
         this.offeringPort = offeringPort;
+        this.basketMapper = basketMapper;
     }
 
     // ------------------------------------------------------------------
@@ -110,6 +119,54 @@ public class EduPlanningServiceImpl implements IEduPlanningService
         Long studentId = currentStudentId();
         EduStudyPlan plan = requireOwnedPlan(planId, studentId);
         return new PlanDetailVO(plan, itemMapper.selectItemsByPlanId(plan.getPlanId()));
+    }
+
+    @Override
+    public CurrentPlanVO selectCurrentPlan(Long termId)
+    {
+        Long studentId = currentStudentId();
+        Long resolvedTermId = resolveTermId(termId);
+        EduStudyPlan plan = planMapper.selectPlanByStudentAndTerm(studentId, resolvedTermId);
+        return plan == null ? null : buildCurrentPlan(plan);
+    }
+
+    @Override
+    @Transactional
+    public CurrentPlanVO syncCurrentPlan(PlanSyncBody body)
+    {
+        Long studentId = currentStudentId();
+        Long termId = resolveTermId(body == null ? null : body.getTermId());
+        List<String> codes = normalizeCourseCodes(body == null ? null : body.getCourseCodes());
+        List<BasketCourseVO> courses = codes.isEmpty() ? Collections.<BasketCourseVO>emptyList()
+                : orderByCodes(codes, basketMapper.selectCoursesByCodes(codes));
+
+        EduStudyPlan plan = planMapper.selectPlanByStudentAndTerm(studentId, termId);
+        if (plan == null)
+        {
+            // 首次使用课程篮：自动建当前学期的草稿，避免前端先建再存的两次调用
+            plan = createDraftPlan(studentId, termId);
+        }
+        List<PlanItemBody> items = new ArrayList<>();
+        for (BasketCourseVO course : courses)
+        {
+            if (course != null && course.getCourseId() != null)
+            {
+                items.add(new PlanItemBody(course.getCourseId()));
+            }
+        }
+        // 复用既有保存逻辑：覆盖式写明细 + 重新校验 + 写入可解释说明
+        savePlanItems(plan.getPlanId(), items);
+        CurrentPlanVO vo = buildCurrentPlan(planMapper.selectPlanById(plan.getPlanId()));
+        List<String> unmatched = new ArrayList<>();
+        for (String code : codes)
+        {
+            if (!containsCode(courses, code))
+            {
+                unmatched.add(code);
+            }
+        }
+        vo.setUnmatchedCodes(unmatched);
+        return vo;
     }
 
     // ------------------------------------------------------------------
@@ -567,5 +624,170 @@ public class EduPlanningServiceImpl implements IEduPlanningService
         {
             return null;
         }
+    }
+
+    // ------------------------------------------------------------------
+    // 课程篮（当前学期计划）
+    // ------------------------------------------------------------------
+
+    /**
+     * 解析目标学期：显式传入优先，否则取当前学期。
+     *
+     * @param termId 前端传入的学期ID，可为 null
+     * @return 学期ID
+     */
+    private Long resolveTermId(Long termId)
+    {
+        if (termId != null)
+        {
+            return termId;
+        }
+        Long current = basketMapper.selectCurrentTermId();
+        if (current == null)
+        {
+            throw new ServiceException("当前学期未配置，请联系教务");
+        }
+        return current;
+    }
+
+    /**
+     * 首次使用课程篮时自动建当前学期草稿。
+     *
+     * @param studentId 学生ID
+     * @param termId 学期ID
+     * @return 新建的草稿
+     */
+    private EduStudyPlan createDraftPlan(Long studentId, Long termId)
+    {
+        EduStudyPlan plan = new EduStudyPlan();
+        plan.setStudentId(studentId);
+        plan.setTermId(termId);
+        String termCode = basketMapper.selectTermCode(termId);
+        plan.setTitle((termCode == null ? "当前学期" : termCode) + " 我的学期计划");
+        plan.setStatus(PlanStatus.DRAFT.getCode());
+        plan.setTotalUnits(BigDecimal.ZERO);
+        plan.setUnitLimit(EducationConstants.DEFAULT_UNIT_LIMIT);
+        plan.setValidationState("");
+        plan.setValidationNote("");
+        plan.setDelFlag(EducationConstants.DEL_FLAG_NORMAL);
+        plan.setCreateBy(currentUsername());
+        planMapper.insertPlan(plan);
+        return plan;
+    }
+
+    /**
+     * 组装当前学期计划的返回体。
+     *
+     * @param plan 规划
+     * @return 课程篮视图
+     */
+    private CurrentPlanVO buildCurrentPlan(EduStudyPlan plan)
+    {
+        CurrentPlanVO vo = new CurrentPlanVO();
+        vo.setPlanId(plan.getPlanId());
+        vo.setTermId(plan.getTermId());
+        vo.setTermCode(basketMapper.selectTermCode(plan.getTermId()));
+        vo.setTitle(plan.getTitle());
+        vo.setStatus(plan.getStatus());
+        vo.setValidationState(plan.getValidationState());
+        vo.setTotalUnits(plan.getTotalUnits());
+        vo.setUnitLimit(plan.getUnitLimit());
+
+        List<EduStudyPlanItem> items = itemMapper.selectItemsByPlanId(plan.getPlanId());
+        List<String> codes = new ArrayList<>();
+        if (items != null)
+        {
+            for (EduStudyPlanItem item : items)
+            {
+                String code = item == null ? null : trimToNull(item.getCourseCode());
+                if (code != null && !codes.contains(code))
+                {
+                    codes.add(code);
+                }
+            }
+        }
+        vo.setCourses(codes.isEmpty() ? Collections.<BasketCourseVO>emptyList()
+                : orderByCodes(codes, basketMapper.selectCoursesByCodes(codes)));
+        return vo;
+    }
+
+    /**
+     * 课程代码规范化：去空白、去空、去重，保持前端顺序。
+     *
+     * @param courseCodes 原始代码列表
+     * @return 规范化后的代码列表
+     */
+    private static List<String> normalizeCourseCodes(List<String> courseCodes)
+    {
+        if (courseCodes == null || courseCodes.isEmpty())
+        {
+            return new ArrayList<>();
+        }
+        LinkedHashSet<String> unique = new LinkedHashSet<>();
+        for (String code : courseCodes)
+        {
+            String trimmed = trimToNull(code);
+            if (trimmed != null)
+            {
+                unique.add(trimmed);
+            }
+        }
+        return new ArrayList<>(unique);
+    }
+
+    /**
+     * 课程卡片里是否包含指定代码。
+     *
+     * @param courses 课程卡片
+     * @param code 课程代码
+     * @return true 表示匹配到
+     */
+    private static boolean containsCode(List<BasketCourseVO> courses, String code)
+    {
+        if (courses == null)
+        {
+            return false;
+        }
+        for (BasketCourseVO course : courses)
+        {
+            if (course != null && code.equals(course.getCode()))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 按代码顺序重排查询结果（SQL 的 in 不保证顺序）。
+     *
+     * @param codes 期望顺序
+     * @param courses 查询结果
+     * @return 排序后的课程卡片
+     */
+    private static List<BasketCourseVO> orderByCodes(List<String> codes, List<BasketCourseVO> courses)
+    {
+        List<BasketCourseVO> ordered = new ArrayList<>();
+        if (codes == null || codes.isEmpty() || courses == null || courses.isEmpty())
+        {
+            return ordered;
+        }
+        Map<String, BasketCourseVO> index = new LinkedHashMap<>();
+        for (BasketCourseVO course : courses)
+        {
+            if (course != null && course.getCode() != null)
+            {
+                index.put(course.getCode(), course);
+            }
+        }
+        for (String code : codes)
+        {
+            BasketCourseVO course = index.get(code);
+            if (course != null)
+            {
+                ordered.add(course);
+            }
+        }
+        return ordered;
     }
 }

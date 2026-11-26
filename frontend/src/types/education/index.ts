@@ -469,6 +469,12 @@ export interface EduSubmission extends BaseEntity {
   content?: string
   /** 附件地址 */
   attachmentUrl?: string
+  /** 附件字节数（提交时校验写入；外链为空） */
+  attachmentSize?: number
+  /** 附件 SHA-256（提交时校验写入；外链为空） */
+  attachmentSha256?: string
+  /** 附件文件是否仍然存在（服务端按文件系统回填） */
+  attachmentAvailable?: boolean
   /** 提交时间 */
   submittedAt?: string
   /** 得分 */
@@ -569,6 +575,70 @@ export interface EduPlanDetail {
   plan?: EduStudyPlan
   /** 规划明细 */
   items?: EduStudyPlanItem[]
+}
+
+/** 课程篮中的一门课（GET /edu/plans/current 的 courses 元素） */
+export interface BasketCourse {
+  /** 课程ID */
+  courseId?: number
+  /** 课程代码 */
+  code?: string
+  /** 课程名（中文优先） */
+  title?: string
+  /** 学分 */
+  units?: number
+  /** 开课学院 */
+  school?: string
+  /** 课程类别 */
+  category?: string
+  /** 课程层级 */
+  level?: number
+  /** 历史开课学期原文（换行分隔） */
+  offeredTerms?: string
+  /** 大纲状态 */
+  outlineStatus?: string
+}
+
+/** 当前学期学习计划（学生端课程篮的服务端形态） */
+export interface CurrentPlan {
+  /** 规划ID */
+  planId?: number
+  /** 学期ID */
+  termId?: number
+  /** 学期代码 */
+  termCode?: string
+  /** 规划标题 */
+  title?: string
+  /** 状态：DRAFT/VALIDATED/SUBMITTED/ARCHIVED */
+  status?: string
+  /** 校验结论：PASS/WARN/FAIL */
+  validationState?: string
+  /** 计划总学分 */
+  totalUnits?: number
+  /** 学分上限 */
+  unitLimit?: number
+  /** 课程篮中的课程 */
+  courses?: BasketCourse[]
+  /** 本次同步未匹配到课程库的课程代码 */
+  unmatchedCodes?: string[]
+}
+
+/** 课程讨论区留言（edu_course_comment） */
+export interface CourseComment {
+  /** 留言ID */
+  commentId?: number
+  /** 课程ID */
+  courseId?: number
+  /** 评论人用户ID */
+  sysUserId?: number
+  /** 评论人显示名 */
+  authorName?: string
+  /** 正文 */
+  content?: string
+  /** 发布时间 */
+  createTime?: string
+  /** 当前登录用户是否为作者 */
+  mine?: boolean
 }
 
 /** 规划列表查询参数 */
