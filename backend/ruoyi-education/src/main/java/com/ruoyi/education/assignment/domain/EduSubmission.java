@@ -33,6 +33,15 @@ public class EduSubmission extends BaseEntity
     /** 附件地址 */
     private String attachmentUrl;
 
+    /** 附件字节数（提交时校验写入；外链为空） */
+    private Long attachmentSize;
+
+    /** 附件 SHA-256（提交时校验写入；外链为空） */
+    private String attachmentSha256;
+
+    /** 非持久化：附件文件是否仍然存在（读取时按文件系统回填） */
+    private Boolean attachmentAvailable;
+
     /** 提交时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date submittedAt;
@@ -106,6 +115,36 @@ public class EduSubmission extends BaseEntity
     public void setAttachmentUrl(String attachmentUrl)
     {
         this.attachmentUrl = attachmentUrl;
+    }
+
+    public Long getAttachmentSize()
+    {
+        return attachmentSize;
+    }
+
+    public void setAttachmentSize(Long attachmentSize)
+    {
+        this.attachmentSize = attachmentSize;
+    }
+
+    public String getAttachmentSha256()
+    {
+        return attachmentSha256;
+    }
+
+    public void setAttachmentSha256(String attachmentSha256)
+    {
+        this.attachmentSha256 = attachmentSha256;
+    }
+
+    public Boolean getAttachmentAvailable()
+    {
+        return attachmentAvailable;
+    }
+
+    public void setAttachmentAvailable(Boolean attachmentAvailable)
+    {
+        this.attachmentAvailable = attachmentAvailable;
     }
 
     public Date getSubmittedAt()

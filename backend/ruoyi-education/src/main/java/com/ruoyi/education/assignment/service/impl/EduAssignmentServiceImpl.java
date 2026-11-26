@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.utils.PageUtils;
 import com.ruoyi.education.assignment.domain.EduAssignment;
 import com.ruoyi.education.assignment.domain.EduSubmission;
 import com.ruoyi.education.assignment.dto.GradeBody;
@@ -21,6 +22,7 @@ import com.ruoyi.education.enrollment.domain.EduTeacher;
 import com.ruoyi.education.enrollment.mapper.EduCourseOfferingMapper;
 import com.ruoyi.education.enrollment.mapper.EduEnrollmentMapper;
 import com.ruoyi.education.enrollment.support.EduIdentityResolver;
+import com.ruoyi.education.assignment.support.AttachmentGuard;
 
 /**
  * 作业与提交 业务实现
@@ -60,12 +62,16 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
     @Autowired
     private EduIdentityResolver identityResolver;
 
+    @Autowired
+    private AttachmentGuard attachmentGuard;
+
     @Override
     public List<EduAssignment> selectAssignmentList(EduAssignment query)
     {
         EduAssignment condition = query == null ? new EduAssignment() : query;
         if (identityResolver.isAdmin())
         {
+            PageUtils.startPage();
             return assignmentMapper.selectAssignmentList(condition);
         }
         EduTeacher teacher = identityResolver.findTeacher();
@@ -74,8 +80,11 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
             if (condition.getOfferingId() != null)
             {
                 requireTaughtOffering(condition.getOfferingId(), teacher.getTeacherId());
+                // 分页必须紧贴列表查询：前面的身份/权限查询会吃掉 PageHelper 的 LIMIT
+                PageUtils.startPage();
                 return assignmentMapper.selectAssignmentList(condition);
             }
+            PageUtils.startPage();
             return assignmentMapper.selectAssignmentListByTeacherId(teacher.getTeacherId());
         }
         EduStudent student = identityResolver.findStudent();
@@ -85,6 +94,7 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
             {
                 requireEnrolledOffering(condition.getOfferingId(), student.getStudentId());
             }
+            PageUtils.startPage();
             return assignmentMapper.selectAssignmentListByStudentId(student.getStudentId(),
                     condition.getOfferingId());
         }
@@ -216,7 +226,8 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
         EduSubmission condition = query == null ? new EduSubmission() : query;
         if (identityResolver.isAdmin())
         {
-            return submissionMapper.selectSubmissionList(condition);
+            PageUtils.startPage();
+            return withAttachmentState(submissionMapper.selectSubmissionList(condition));
         }
         EduTeacher teacher = identityResolver.findTeacher();
         if (teacher != null)
@@ -229,16 +240,20 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
                     throw new ServiceException("作业不存在");
                 }
                 requireTaughtOffering(assignment.getOfferingId(), teacher.getTeacherId());
-                return submissionMapper.selectSubmissionList(condition);
+                // 分页必须紧贴列表查询：前面的身份/权限查询会吃掉 PageHelper 的 LIMIT
+                PageUtils.startPage();
+                return withAttachmentState(submissionMapper.selectSubmissionList(condition));
             }
-            return submissionMapper.selectSubmissionListByTeacherId(teacher.getTeacherId());
+            PageUtils.startPage();
+            return withAttachmentState(submissionMapper.selectSubmissionListByTeacherId(teacher.getTeacherId()));
         }
         EduStudent student = identityResolver.findStudent();
         if (student != null)
         {
             // 学生只能看到本人提交，身份锚点由服务端强制覆盖
             condition.setStudentId(student.getStudentId());
-            return submissionMapper.selectSubmissionList(condition);
+            PageUtils.startPage();
+            return withAttachmentState(submissionMapper.selectSubmissionList(condition));
         }
         throw identityResolver.forbidden();
     }
@@ -280,12 +295,19 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
 
         EduSubmission existing = submissionMapper.selectByAssignmentAndStudent(assignment.getAssignmentId(),
                 student.getStudentId());
+        // 附件一致性：提交前校验文件真实存在，并把大小与摘要落库，便于事后对账
+        AttachmentGuard.AttachmentMeta meta = attachmentGuard.inspect(body.getAttachmentUrl());
         if (existing != null)
         {
             EduSubmission update = new EduSubmission();
             update.setSubmissionId(existing.getSubmissionId());
             update.setContent(body.getContent());
             update.setAttachmentUrl(body.getAttachmentUrl());
+            if (meta != null)
+            {
+                update.setAttachmentSize(meta.getSize());
+                update.setAttachmentSha256(meta.getSha256());
+            }
             update.setSubmittedAt(DateUtils.getNowDate());
             update.setStatus(SUBMISSION_SUBMITTED);
             update.setUpdateBy(identityResolver.currentUsername());
@@ -298,6 +320,11 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
         submission.setStudentId(student.getStudentId());
         submission.setContent(body.getContent());
         submission.setAttachmentUrl(body.getAttachmentUrl());
+        if (meta != null)
+        {
+            submission.setAttachmentSize(meta.getSize());
+            submission.setAttachmentSha256(meta.getSha256());
+        }
         submission.setSubmittedAt(DateUtils.getNowDate());
         submission.setStatus(SUBMISSION_SUBMITTED);
         submission.setCreateBy(identityResolver.currentUsername());
@@ -338,6 +365,30 @@ public class EduAssignmentServiceImpl implements IEduAssignmentService
         String feedback = body.getFeedback() == null ? "" : body.getFeedback();
         return submissionMapper.updateGrade(body.getSubmissionId(), body.getGrade(), feedback,
                 identityResolver.currentUsername());
+    }
+
+    /**
+     * 就地回填附件可用性（文件被清理/换机器后链接会失效）。
+     *
+     * <p>必须原地修改并返回同一个 List 实例：PageHelper 返回的是 {@code Page} 子类，
+     * 换成新集合并会丢掉分页总数。</p>
+     *
+     * @param rows 查询结果
+     * @return 同一个集合
+     */
+    private List<EduSubmission> withAttachmentState(List<EduSubmission> rows)
+    {
+        if (rows != null)
+        {
+            for (EduSubmission row : rows)
+            {
+                if (row != null && row.getAttachmentUrl() != null)
+                {
+                    row.setAttachmentAvailable(attachmentGuard.isAvailable(row.getAttachmentUrl()));
+                }
+            }
+        }
+        return rows;
     }
 
     /**

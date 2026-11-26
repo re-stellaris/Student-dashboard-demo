@@ -10,6 +10,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="studentId"       column="student_id"       />
         <result property="content"         column="content"          />
         <result property="attachmentUrl"   column="attachment_url"   />
+        <result property="attachmentSize"  column="attachment_size"  />
+        <result property="attachmentSha256" column="attachment_sha256" />
         <result property="submittedAt"     column="submitted_at"     />
         <result property="grade"           column="grade"            />
         <result property="feedback"        column="feedback"         />
@@ -25,7 +27,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </resultMap>
 
     <sql id="selectSubmissionVo">
-        select s.submission_id, s.assignment_id, s.student_id, s.content, s.attachment_url, s.submitted_at,
+        select s.submission_id, s.assignment_id, s.student_id, s.content, s.attachment_url,
+               s.attachment_size, s.attachment_sha256, s.submitted_at,
                s.grade, s.feedback, s.status, s.create_by, s.create_time, s.update_by, s.update_time,
                st.student_no, st.name as student_name,
                a.title as assignment_title, a.total_score
@@ -105,6 +108,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             student_id,
             <if test="content != null">content, </if>
             <if test="attachmentUrl != null">attachment_url, </if>
+            <if test="attachmentSize != null">attachment_size, </if>
+            <if test="attachmentSha256 != null">attachment_sha256, </if>
             <if test="submittedAt != null">submitted_at, </if>
             <if test="grade != null">grade, </if>
             <if test="feedback != null">feedback, </if>
@@ -116,6 +121,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             #{studentId},
             <if test="content != null">#{content}, </if>
             <if test="attachmentUrl != null">#{attachmentUrl}, </if>
+            <if test="attachmentSize != null">#{attachmentSize}, </if>
+            <if test="attachmentSha256 != null">#{attachmentSha256}, </if>
             <if test="submittedAt != null">#{submittedAt}, </if>
             <if test="grade != null">#{grade}, </if>
             <if test="feedback != null">#{feedback}, </if>
@@ -130,6 +137,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <set>
             <if test="content != null">content = #{content}, </if>
             <if test="attachmentUrl != null">attachment_url = #{attachmentUrl}, </if>
+            <if test="attachmentSize != null">attachment_size = #{attachmentSize}, </if>
+            <if test="attachmentSha256 != null">attachment_sha256 = #{attachmentSha256}, </if>
             <if test="submittedAt != null">submitted_at = #{submittedAt}, </if>
             <if test="status != null and status != ''">status = #{status}, </if>
             <if test="updateBy != null and updateBy != ''">update_by = #{updateBy}, </if>

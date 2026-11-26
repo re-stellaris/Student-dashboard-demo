@@ -34,11 +34,13 @@ public class EduSubmissionController extends BaseController
 
     /**
      * 查询提交列表（教师看本人课程，学生仅看本人）
+     *
+     * <p>分页在 service 内部完成：必须先解析教师/学生身份再分页，
+     * 否则 PageHelper 会把 LIMIT 拼到身份查询（edu_teacher 的 limit 1）后面导致 SQL 语法错误。</p>
      */
     @GetMapping("/list")
     public TableDataInfo list(EduSubmission submission)
     {
-        startPage();
         List<EduSubmission> list = assignmentService.selectSubmissionList(submission);
         return getDataTable(list);
     }

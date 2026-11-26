@@ -180,7 +180,22 @@
         <el-descriptions-item label="满分">{{ currentSubmission.totalScore ?? currentAssignment?.totalScore ?? '-' }}</el-descriptions-item>
         <el-descriptions-item label="提交内容" :span="2">{{ currentSubmission.content || '—' }}</el-descriptions-item>
         <el-descriptions-item label="附件" :span="2">
-          <el-link v-if="currentSubmission.attachmentUrl" type="primary" :href="currentSubmission.attachmentUrl" target="_blank">查看附件</el-link>
+          <template v-if="currentSubmission.attachmentUrl">
+            <el-link
+              v-if="currentSubmission.attachmentAvailable !== false"
+              type="primary"
+              :href="currentSubmission.attachmentUrl"
+              target="_blank"
+            >
+              查看附件
+            </el-link>
+              <span v-else>
+                <el-tag type="danger" size="small" effect="plain">附件文件已丢失</el-tag>
+                <span style="margin-left: 8px; color: var(--el-text-color-secondary); font-size: 12px">
+                  库里有记录，但服务器上的文件已不存在（换机器/未挂载上传目录），请让学生在本地重新提交
+                </span>
+              </span>
+          </template>
           <span v-else>无</span>
         </el-descriptions-item>
       </el-descriptions>
