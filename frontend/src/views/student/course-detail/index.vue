@@ -185,25 +185,26 @@
         </template>
       </div>
 
-      <!-- 讨论区：沿用原页面 localStorage（不新增后端接口） -->
+      <!-- 讨论区：服务端共享（edu_course_comment），所有登录用户可见 -->
       <div class="comments-card">
         <h2>💬 {{ t('discussion') }}</h2>
-        <div v-if="!comments.length" class="comments-empty">{{ t('commentsEmpty') }}</div>
-        <div v-for="(comment, index) in comments" :key="index" class="comment-item">
-          <div class="comment-avatar">{{ initialsOf(comment.name) }}</div>
+        <div v-if="commentError" class="comments-empty">{{ commentError }}</div>
+        <div v-else-if="!comments.length" class="comments-empty">{{ t('commentsEmpty') }}</div>
+        <div v-for="comment in comments" :key="comment.commentId ?? comment.content" class="comment-item">
+          <div class="comment-avatar">{{ initialsOf(comment.authorName ?? '') }}</div>
           <div class="comment-body">
             <div class="comment-meta">
-              <span class="comment-author">{{ comment.name }}</span>
-              <span class="comment-time">{{ comment.time }}</span>
+              <span class="comment-author">{{ comment.authorName }}</span>
+              <span class="comment-time">{{ formatCommentTime(comment.createTime) }}</span>
             </div>
-            <div class="comment-text">{{ comment.text }}</div>
+            <div class="comment-text">{{ comment.content }}</div>
           </div>
           <button
-            v-if="currentUserName && comment.name === currentUserName"
+            v-if="comment.mine"
             class="comment-del"
             type="button"
             :title="t('deleteComment')"
-            @click="removeComment(index)"
+            @click="removeComment(comment.commentId)"
           >
             ✕
           </button>
@@ -216,7 +217,7 @@
             maxlength="500"
             @keydown.enter="addComment"
           />
-          <button class="btn-send" type="button" @click="addComment">{{ t('send') }}</button>
+          <button class="btn-send" type="button" :disabled="commentSending" @click="addComment">{{ t('send') }}</button>
         </div>
       </div>
     </div>
@@ -227,10 +228,11 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { checkPrereq, getCourseByCode, listPrereq } from '@/api/education/course'
+import { addCourseComment, deleteCourseComment, listCourseComments } from '@/api/education/course'
 import { getCourseCompetency } from '@/api/education/analytics'
 import { getMyStudent } from '@/api/education/enrollment'
 import useUserStore from '@/store/modules/user'
-import type { CourseCompetency, EduCourse, EduCoursePrereq, PrereqCheckResult } from '@/types/education'
+import type { CourseComment, CourseCompetency, EduCourse, EduCoursePrereq, PrereqCheckResult } from '@/types/education'
 
 /* =====================================================================
  * 类型
@@ -295,12 +297,7 @@ interface TermNode {
   on: boolean
 }
 
-/** 讨论区留言（只存 localStorage，键名沿用原型） */
-interface CourseComment {
-  name: string
-  text: string
-  time: string
-}
+/** 讨论区留言（服务端共享，类型见 @/types/education 的 CourseComment） */
 
 /* =====================================================================
  * i18n（字典取自 legacy/course_detail.html）
@@ -909,6 +906,8 @@ async function loadCourse(): Promise<void> {
   prereqRows.value = []
   prereqCheck.value = null
   competencies.value = []
+  comments.value = []
+  commentError.value = ''
 
   const code = codeParam.value
   if (!code) {
@@ -930,6 +929,7 @@ async function loadCourse(): Promise<void> {
       void loadPrereqs(courseId)
       void loadPrereqCheckResult(courseId)
       void loadCompetencies(courseId)
+      void loadComments(courseId)
     }
   } catch (error) {
     errorMessage.value = errorText(error)
@@ -945,37 +945,49 @@ async function loadCourse(): Promise<void> {
 
 const comments = ref<CourseComment[]>([])
 const commentInput = ref('')
+const commentSending = ref(false)
+const commentError = ref('')
 
-function loadComments(): void {
+/**
+ * 读取服务端留言。旧版本的留言只在本机 localStorage 里，
+ * 首次加载时一次性迁移到服务端（迁移后清掉本地键），避免用户以为留言丢了。
+ */
+async function loadComments(courseId: number): Promise<void> {
+  commentError.value = ''
   try {
-    const raw = localStorage.getItem(storageKey.value)
-    if (!raw) {
-      comments.value = []
-      return
-    }
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
-      comments.value = []
-      return
-    }
-    const list = parsed as unknown[]
-    comments.value = list
-      .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-      .map((item) => ({
-        name: String(item.name ?? 'Anonymous'),
-        text: String(item.text ?? ''),
-        time: String(item.time ?? '')
-      }))
+    await migrateLegacyComments(courseId)
+    const result = await listCourseComments(courseId, { pageNum: 1, pageSize: 100 })
+    comments.value = result?.rows ?? []
   } catch (error) {
     comments.value = []
+    commentError.value = errorText(error)
   }
 }
 
-function saveComments(): void {
+async function migrateLegacyComments(courseId: number): Promise<void> {
+  let raw: string | null = null
   try {
-    localStorage.setItem(storageKey.value, JSON.stringify(comments.value))
-  } catch (error) {
-    // 存储不可用时保持页面内数据，不打断用户
+    raw = localStorage.getItem(storageKey.value)
+  } catch {
+    return
+  }
+  if (!raw) return
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed) || !parsed.length) {
+      localStorage.removeItem(storageKey.value)
+      return
+    }
+    for (const item of parsed as unknown[]) {
+      if (typeof item !== 'object' || item === null) continue
+      const record = item as Record<string, unknown>
+      const text = String(record.text ?? '').trim()
+      if (!text) continue
+      await addCourseComment(courseId, text)
+    }
+    localStorage.removeItem(storageKey.value)
+  } catch {
+    // 迁移失败时保留本地键，下次再试
   }
 }
 
@@ -988,31 +1000,41 @@ function initialsOf(name: string): string {
     .toUpperCase()
 }
 
-function formatNow(): string {
-  const now = new Date()
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
+/** 服务端返回 yyyy-MM-dd HH:mm:ss，去掉秒即可 */
+function formatCommentTime(value?: string): string {
+  if (!value) return ''
+  return value.length >= 16 ? value.slice(0, 16) : value
 }
 
-function addComment(): void {
+async function addComment(): Promise<void> {
   const text = commentInput.value.trim()
-  if (!text) return
-  comments.value.push({
-    name: currentUserName.value || 'Anonymous',
-    text,
-    time: formatNow()
-  })
-  commentInput.value = ''
-  saveComments()
+  if (!text || commentSending.value) return
+  const courseId = course.value?.courseId
+  if (typeof courseId !== 'number') return
+  commentSending.value = true
+  try {
+    const result = await addCourseComment(courseId, text)
+    if (result?.data) {
+      comments.value = [result.data as CourseComment, ...comments.value]
+    }
+    commentInput.value = ''
+    commentError.value = ''
+  } catch (error) {
+    commentError.value = errorText(error)
+  } finally {
+    commentSending.value = false
+  }
 }
 
-function removeComment(index: number): void {
-  const target = comments.value[index]
-  if (!target) return
-  if (!currentUserName.value || target.name !== currentUserName.value) return
+async function removeComment(commentId?: number): Promise<void> {
+  if (typeof commentId !== 'number') return
   if (!window.confirm(t('deleteConfirm'))) return
-  comments.value.splice(index, 1)
-  saveComments()
+  try {
+    await deleteCourseComment(commentId)
+    comments.value = comments.value.filter((item) => item.commentId !== commentId)
+  } catch (error) {
+    commentError.value = errorText(error)
+  }
 }
 
 /* =====================================================================
@@ -1021,13 +1043,11 @@ function removeComment(index: number): void {
 
 onMounted(() => {
   document.documentElement.lang = lang.value
-  loadComments()
   void loadCourse()
   void loadStudentName()
 })
 
 watch(codeParam, () => {
-  loadComments()
   void loadCourse()
 })
 

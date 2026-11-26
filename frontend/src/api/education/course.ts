@@ -1,6 +1,7 @@
 import request from '@/utils/request'
 import type { AjaxResult, TableDataInfo } from '@/types'
 import type {
+  CourseComment,
   CourseQuery,
   EduCourse,
   EduCourseOption,
@@ -72,6 +73,35 @@ export function listPrereq(courseId: number): Promise<AjaxResult<EduCoursePrereq
   return request({
     url: '/edu/courses/' + courseId + '/prereqs',
     method: 'get'
+  })
+}
+
+// 课程讨论区：留言列表（新的在前，服务端共享）
+export function listCourseComments(
+  courseId: number,
+  query?: { pageNum?: number; pageSize?: number }
+): Promise<TableDataInfo<CourseComment>> {
+  return request({
+    url: '/edu/courses/' + courseId + '/comments',
+    method: 'get',
+    params: query
+  })
+}
+
+// 课程讨论区：发表留言
+export function addCourseComment(courseId: number, content: string): Promise<AjaxResult<CourseComment>> {
+  return request({
+    url: '/edu/courses/' + courseId + '/comments',
+    method: 'post',
+    data: { content }
+  })
+}
+
+// 课程讨论区：删除本人留言
+export function deleteCourseComment(commentId: number): Promise<AjaxResult> {
+  return request({
+    url: '/edu/courses/comments/' + commentId,
+    method: 'delete'
   })
 }
 
