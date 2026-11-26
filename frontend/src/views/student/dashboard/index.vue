@@ -102,7 +102,12 @@
           <div id="course-browser-panel" class="panel">
             <div class="panel-header">
               <h3>📚 Available Courses</h3>
-              <span id="course-count-label">{{ courseCountLabel }}</span>
+              <span id="course-count-label">
+                {{ courseCountLabel }}
+                <small v-if="basketSyncState === 'saving'" style="color: var(--text3)">· 同步中…</small>
+                <small v-else-if="basketSyncState === 'saved'" style="color: var(--text3)">· 已存到服务端</small>
+                <small v-else-if="basketSyncState === 'error'" style="color: #d64545">· 同步失败</small>
+              </span>
             </div>
             <div class="panel-body" @scroll="onCourseScroll">
               <input
@@ -418,6 +423,14 @@
                   <div style="font-size: 12px; color: var(--text3); line-height: 1.45; margin: -2px 0 10px">
                     {{ t('gpa.manualNote') }}
                   </div>
+                  <div
+                    v-if="manualGpaSummary.units > 0"
+                    style="font-size: 12px; color: var(--text2); margin: -4px 0 10px; font-weight: 600"
+                  >
+                    {{ t('gpa.localEstimate') }}:
+                    <span style="color: var(--accent, #2f6fed)">{{ manualGpaSummary.gpa?.toFixed(2) }}</span>
+                    <span style="color: var(--text3); font-weight: 400">({{ t('gpa.localOnly') }})</span>
+                  </div>
                   <div class="gpa-input">
                     <select id="g-sem" v-model="manualSem" title="Semester">
                       <option v-for="item in SEM_OPTIONS" :key="item.value" :value="item.value">{{ item.label }}</option>
@@ -479,7 +492,12 @@
                     No grades yet. Import your transcript or add a course above.
                   </div>
                   <div v-for="row in gpaListRows" :key="row.key" class="row">
-                    <span><b>{{ row.label }}</b> &nbsp; {{ row.code }}</span>
+                    <span>
+                      <b>{{ row.label }}</b> &nbsp; {{ row.code }}
+                      <span v-if="row.manual" style="color: var(--text3); font-size: 11px">
+                        · {{ t('gpa.localOnly') }}
+                      </span>
+                    </span>
                     <span>
                       <span class="rg">{{ row.grade }}</span>
                       <span
@@ -725,10 +743,12 @@ import * as echarts from 'echarts'
 import useUserStore from '@/store/modules/user'
 import auth from '@/plugins/auth'
 import { getCourseOptions, listCourse } from '@/api/education/course'
+import { getCurrentPlan, syncCurrentPlan } from '@/api/education/plan'
 import { getCurriculum, getCurriculumByMajor, listCurriculum, listMajor } from '@/api/education/curriculum'
 import { getMyProgress, getMyStudent, listMyRecord } from '@/api/education/enrollment'
 import { getCompetencyPool, getDashboard, getSkillProfile } from '@/api/education/analytics'
 import type {
+  BasketCourse,
   CourseCompetency,
   CreditCategoryRow,
   CreditProgress,
@@ -967,7 +987,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     'gpa.sub': 'Track your letter grades, semester GPA, current CGPA, and goal GPA over time',
     'gpa.add': 'Add a grade',
     'gpa.manualNote':
-      'Enter a course manually with its semester, units, and grade. Letter grades update the GPA graph; P records a passed course in the portfolio only.',
+      'Local estimate only: entries stay in this browser and are NOT saved to the server or counted in your official GPA curve.',
+    'gpa.localEstimate': 'Local estimate GPA',
+    'gpa.localOnly': 'not saved',
     'gpa.recorded': 'Recorded grades (term order)',
     'gpa.addbtn': '＋ Add Grade',
     'gpa.target': '🎯 Target CGPA',
@@ -1030,8 +1052,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     'gpa.clear': '清空',
     'gpa.sub': '追踪字母成绩、学期 GPA、当前 CGPA 和目标 GPA',
     'gpa.add': '添加成绩',
-    'gpa.manualNote':
-      '手动输入课程、学期、学分和成绩。字母成绩会更新 GPA 图；P 只记录已通过课程到 portfolio。',
+    'gpa.manualNote': '仅本机试算：手填成绩只存在当前浏览器，不会写入服务器，也不计入官方 GPA 曲线。',
+    'gpa.localEstimate': '本地试算 GPA',
+    'gpa.localOnly': '不入库',
     'gpa.recorded': '已记录成绩（学期顺序）',
     'gpa.addbtn': '＋ 添加',
     'gpa.target': '🎯 目标 CGPA',
@@ -1092,8 +1115,9 @@ const I18N: Record<Lang, Record<string, string>> = {
     'gpa.clear': '清空',
     'gpa.sub': '追蹤字母成績、學期 GPA、當前 CGPA 和目標 GPA',
     'gpa.add': '新增成績',
-    'gpa.manualNote':
-      '手動輸入課程、學期、學分和成績。字母成績會更新 GPA 圖；P 只記錄已通過課程到 portfolio。',
+    'gpa.manualNote': '僅本機試算：手填成績只存在目前瀏覽器，不會寫入伺服器，也不計入官方 GPA 曲線。',
+    'gpa.localEstimate': '本機試算 GPA',
+    'gpa.localOnly': '不入庫',
     'gpa.recorded': '已記錄成績（學期順序）',
     'gpa.addbtn': '＋ 新增',
     'gpa.target': '🎯 目標 CGPA',
@@ -1477,17 +1501,8 @@ const gpaSeries = computed<GpaSeries>(() => {
     computedGpa.set(key, bucket)
   })
 
-  manualGrades.value.forEach((record) => {
-    const grade = GRADE_VAL[String(record.grade ?? '').toUpperCase()]
-    if (grade == null) return
-    const key = touch(semKeyFromTermCode(record.sem) || record.sem)
-    const unit = Number(record.credit ?? 0) || 1
-    const bucket = computedGpa.get(key) ?? { points: 0, units: 0, count: 0 }
-    bucket.points += grade * unit
-    bucket.units += unit
-    bucket.count += 1
-    computedGpa.set(key, bucket)
-  })
+  // 手填成绩不参与官方曲线：它们只是本机的 GPA 试算（见 manualGpaSummary），
+  // 混进这里会让“同一学生两台设备看到两个 GPA”。
 
   const sems: SemesterEntry[] = keys
     .map((key, index) => {
@@ -1518,18 +1533,7 @@ const gpaSeries = computed<GpaSeries>(() => {
       label: compactCode(record.courseCode) + ': ' + String(record.grade ?? '') + ' (' + grade.toFixed(1) + ')'
     })
   })
-  manualGrades.value.forEach((record) => {
-    const grade = GRADE_VAL[String(record.grade ?? '').toUpperCase()]
-    if (grade == null) return
-    const x = indexOf.get(semKeyFromTermCode(record.sem) || record.sem)
-    if (x == null) return
-    dots.push({
-      x,
-      y: grade,
-      label: compactCode(record.code) + ': ' + String(record.grade ?? '') + ' (' + grade.toFixed(1) + ')'
-    })
-  })
-
+  // 手填成绩的点不画在官方曲线上，见 manualGpaSummary
   const termPoints: Array<[number, number]> = []
   sems.forEach((sem, index) => {
     if (typeof sem.gpa === 'number' && Number.isFinite(sem.gpa)) termPoints.push([index, sem.gpa])
@@ -1542,6 +1546,24 @@ const latestSemLabel = computed<string>(() => {
   const sems = gpaSeries.value.sems
   if (sems.length) return sems[sems.length - 1].label
   return '—'
+})
+
+/**
+ * 本地手填成绩的 GPA 试算（不写入任何服务端数据）。
+ *
+ * <p>与官方 CGPA 分开呈现：官方值来自成绩单/教务导入，手填只是学生自己估算目标绩点的草稿。</p>
+ */
+const manualGpaSummary = computed<{ units: number; gpa: number | null }>(() => {
+  let points = 0
+  let units = 0
+  manualGrades.value.forEach((record) => {
+    const grade = GRADE_VAL[String(record.grade ?? '').toUpperCase()]
+    if (grade == null) return
+    const unit = Number(record.credit ?? 0) || 1
+    points += grade * unit
+    units += unit
+  })
+  return { units, gpa: units > 0 ? points / units : null }
 })
 
 /* ── 已记录成绩列表（服务端成绩单 + 本地手输） ── */
@@ -1713,11 +1735,24 @@ function isTaken(code: string): boolean {
 }
 
 /* =====================================================================
- * localStorage（沿用原页面键名 cuhksz_portfolio）
+ * 课程篮：落库到“当前学期学习计划”（edu_study_plan）
+ *
+ * 旧版本只写 localStorage（cuhksz_portfolio），换设备即丢。
+ * 现在：进入页面从 GET /edu/plans/current 读回；改动后防抖 PUT /edu/plans/current/items。
+ * 本地仅保留手填成绩（试算用的草稿，不入库）。
  * ===================================================================== */
+type BasketSyncState = 'idle' | 'saving' | 'saved' | 'error'
+
+const basketSyncState = ref<BasketSyncState>('idle')
+let basketReady = false
+let basketTimer: ReturnType<typeof setTimeout> | null = null
+/** 上一次成功同步的课程代码串，用于跳过“读回后又被 watcher 触发的重复写入” */
+let lastSyncedCodes = ''
+
 function savePortfolio(): void {
   try {
-    localStorage.setItem(LS_PORTFOLIO, JSON.stringify({ selected: basket.value, gpa: manualGrades.value }))
+    // 只持久化手填成绩；课程篮已经在服务端
+    localStorage.setItem(LS_PORTFOLIO, JSON.stringify({ gpa: manualGrades.value }))
   } catch {
     pushNotice('info', t('settings.saveError'))
   }
@@ -1728,20 +1763,6 @@ function readPortfolio(): void {
     const raw = localStorage.getItem(LS_PORTFOLIO)
     if (!raw) return
     const parsed = JSON.parse(raw) as { selected?: BasketEntry[]; gpa?: ManualGrade[] }
-    if (Array.isArray(parsed.selected)) {
-      basket.value = parsed.selected
-        .filter((item) => item && item.code)
-        .map((item) => ({
-          code: String(item.code),
-          title: String(item.title ?? ''),
-          units: Number(item.units ?? 0) || 0,
-          school: String(item.school ?? ''),
-          category: String(item.category ?? ''),
-          offered: String(item.offered ?? ''),
-          level: Number(item.level ?? 0) || 0,
-          outline: String(item.outline ?? '')
-        }))
-    }
     if (Array.isArray(parsed.gpa)) {
       manualGrades.value = parsed.gpa
         .filter((item) => item && item.code && item.grade)
@@ -1752,10 +1773,95 @@ function readPortfolio(): void {
           credit: Number(item.credit ?? 3) || 3
         }))
     }
+    // 旧版课程篮（parsed.selected）不在这里恢复，交给 loadBasketPlan 迁移到服务端
+    if (Array.isArray(parsed.selected) && parsed.selected.length) {
+      legacyBasket.value = parsed.selected
+    }
   } catch {
     /* 忽略损坏的本地状态 */
   }
 }
+
+/** 旧版 localStorage 课程篮，首次进入时迁移到服务端后清空 */
+const legacyBasket = ref<BasketEntry[]>([])
+
+function basketFromPlan(courses: BasketCourse[] | undefined): BasketEntry[] {
+  return (courses ?? [])
+    .filter((course) => course.code)
+    .map((course) => ({
+      code: normalizeCode(course.code),
+      title: String(course.title ?? ''),
+      units: Number(course.units ?? 0) || 0,
+      school: String(course.school ?? ''),
+      category: String(course.category ?? ''),
+      offered: firstOfferedTermText(course.offeredTerms),
+      level: Number(course.level ?? 0) || 0,
+      outline: course.outlineStatus === 'saved_outline' ? 'Yes' : 'No'
+    }))
+}
+
+function firstOfferedTermText(offeredTerms?: string): string {
+  const lines = String(offeredTerms ?? '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  return lines.length ? lines[lines.length - 1] : ''
+}
+
+/** 进入页面时读回服务端课程篮；有旧版本地数据则在服务端为空时迁移一次 */
+async function loadBasketPlan(): Promise<void> {
+  try {
+    const result = await getCurrentPlan()
+    const plan = result?.data ?? null
+    if (plan) {
+      basket.value = basketFromPlan(plan.courses)
+      lastSyncedCodes = basket.value.map((item) => item.code).join(',')
+    } else if (legacyBasket.value.length) {
+      basket.value = legacyBasket.value
+      await persistBasket()
+    }
+    basketSyncState.value = plan ? 'saved' : 'idle'
+  } catch (error) {
+    basketSyncState.value = 'error'
+    pushNotice('error', describeError(error, t('settings.saveError')))
+  } finally {
+    legacyBasket.value = []
+    basketReady = true
+  }
+}
+
+/** 把当前课程篮覆盖式写回服务端（学期无计划时后端自动建草稿） */
+async function persistBasket(): Promise<void> {
+  const codes = basket.value.map((item) => item.code)
+  const signature = codes.join(',')
+  if (signature === lastSyncedCodes) return
+  basketSyncState.value = 'saving'
+  try {
+    const result = await syncCurrentPlan(codes)
+    lastSyncedCodes = signature
+    basketSyncState.value = 'saved'
+    const unmatched = result?.data?.unmatchedCodes ?? []
+    if (unmatched.length) {
+      pushNotice('info', '以下课程未能匹配课程库，暂未保存：' + unmatched.join('、'))
+    }
+  } catch (error) {
+    basketSyncState.value = 'error'
+    pushNotice('error', describeError(error, t('settings.saveError')))
+  }
+}
+
+watch(
+  basket,
+  () => {
+    if (!basketReady) return
+    if (basketTimer) clearTimeout(basketTimer)
+    basketTimer = setTimeout(() => {
+      basketTimer = null
+      void persistBasket()
+    }, 600)
+  },
+  { deep: true }
+)
 
 /* =====================================================================
  * 课程浏览：选项 + 分页列表
@@ -2667,6 +2773,7 @@ function onWindowResize(): void {
 onMounted(() => {
   document.documentElement.lang = lang.value
   readPortfolio()
+  void loadBasketPlan()
   window.addEventListener('resize', onWindowResize)
   loadAll()
 })

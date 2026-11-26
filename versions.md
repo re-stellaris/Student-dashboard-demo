@@ -62,7 +62,7 @@
 | 组件 | 位置 | 版本 |
 |---|---|---|
 | 教育业务模块 | `backend/ruoyi-education` | 与若依同版本 `3.9.2` |
-| 教育库表迁移 | `backend/sql/edu/` | `V1`~`V6`（见下） |
+| 教育库表迁移 | `backend/sql/edu/` | `V1`~`V10`（见下） |
 | 前端教育页面 | `frontend/src/views/education/` | — |
 | 本地画像存储 | `frontend/src/utils/education/skillProfileDb.ts` | `dexie ^4.0.11` |
 | 离线数据管道 | `pipeline/` | Python 3.10+ / Node 18+ |
@@ -78,6 +78,10 @@ backend/sql/edu/V3__edu_seed_course.sql     课程目录与先修关系（生成
 backend/sql/edu/V4__edu_seed_curriculum.sql 专业与培养方案（生成）
 backend/sql/edu/V5__edu_seed_student.sql    学期、开课、演示学生与成绩（生成）
 backend/sql/edu/V6__edu_seed_competency.sql 技能标签与课程关联度（生成）
+backend/sql/edu/V7__edu_advisor_permission.sql  导师看板按钮权限
+backend/sql/edu/V8__edu_transcript_permission.sql 成绩单上传按钮权限
+backend/sql/edu/V9__edu_course_comment.sql      课程讨论区评论表（可重复执行）
+backend/sql/edu/V10__edu_submission_attachment.sql 作业附件一致性字段（可重复执行）
 ```
 
 `V3`~`V6` 由 `pipeline/course_import/build_edu_seed.py` 生成，**不要手工改动**：

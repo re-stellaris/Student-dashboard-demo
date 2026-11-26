@@ -34,6 +34,9 @@
 | GET | `/edu/courses/{courseId}/prereqs` | 先修关系（含 `groupNo`、`rawText`、先修课程代码/名称） | 登录 |
 | PUT | `/edu/courses/{courseId}/prereqs` | 覆盖式更新先修关系，body：`[{"prereqCourseId":100123,"groupNo":1}]`；写入前做自依赖与环检测 | `edu:prereq:edit` |
 | GET | `/edu/courses/{courseId}/prereq-check` | 以当前学生已修课程判断先修是否满足：`{"satisfied":true,"missing":[{"courseId":..,"code":"CSC1001","title":".."}],"reason":".."}` | 登录 |
+| GET | `/edu/courses/{courseId}/comments` | 课程讨论区留言，新的在前（分页）；每条含 `mine` 表示当前用户是否为作者。**服务端共享，跨设备可见**（取代旧 localStorage） | 登录 |
+| POST | `/edu/courses/{courseId}/comments` | 发表留言，body：`{"content":"..."}`；正文去空白后 1~1000 字，作者取自登录态 | 登录 |
+| DELETE | `/edu/courses/comments/{commentId}` | 删除留言：仅作者本人或管理员；越权与不存在返回同一提示 | 登录 |
 
 ## 2. 培养方案（curriculum）
 
@@ -74,6 +77,8 @@
 | POST | `/edu/plans/validate` | **不落库**的试算：body `{"termId":1,"courseIds":[..]}` → 见 4.1 | `edu:plan:validate` |
 | POST | `/edu/plans/{planId}/validate` | 校验并持久化校验结果 | `edu:plan:validate` |
 | POST | `/edu/plans/recommend` | 规则推荐：body `{"termId":1,"limit":10}` → `[{"courseId":..,"code":..,"title":..,"units":..,"reason":"..","missingPrereqs":[..]}]` | `edu:plan:list` |
+| GET | `/edu/plans/current` | 当前学期学习计划（学生端课程篮的服务端形态），参数 `termId` 可省；`data` 为 `null` 表示该学期还没有计划 | `edu:plan:list` |
+| PUT | `/edu/plans/current/items` | 用课程代码覆盖式同步课程篮，body：`{"termId":1,"courseCodes":["ACM1001"]}`；学期无计划时自动建草稿，返回体含 `unmatchedCodes`（未匹配课程库的代码，避免静默丢弃） | `edu:plan:add` |
 | POST | `/edu/plans/{planId}/submit` | 提交规划（`DRAFT`→`SUBMITTED`，提交前强制校验） | `edu:plan:submit` |
 | DELETE | `/edu/plans/{planIds}` | 删除规划 | `edu:plan:add` |
 

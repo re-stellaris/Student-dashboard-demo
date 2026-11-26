@@ -3,7 +3,7 @@
        替代若依 Layout（侧边栏 + 面包屑 + 标签页）。见 ADR-0009。 -->
   <div class="sp-root lg-shell">
     <nav class="topnav">
-      <router-link class="nav-logo" to="/education/dashboard">
+      <router-link class="nav-logo" :to="homePath">
         <span aria-hidden="true">🎓</span> CUHK-SZ · Study Dashboard
       </router-link>
 
@@ -45,6 +45,12 @@ interface ShellLink {
   title: string
   /** 需要的权限标识；为空表示登录即可见 */
   permission?: string
+  /**
+   * 页面本身的角色门槛，与 permission.ts 的 EDUCATION_SCOPE_RULES 保持同一口径。
+   * 「本人数据」类页面后端按 JWT 反查 edu_student / edu_teacher，
+   * 角色不匹配时前端会跳到 /no-access，因此这里直接不给入口。
+   */
+  scope?: 'student' | 'teacher'
 }
 
 /**
@@ -52,13 +58,13 @@ interface ShellLink {
  * 只显示当前账号有权限的项（权限来自若依 /getInfo 的 permissions）。
  */
 const ALL_LINKS: ShellLink[] = [
-  { path: '/education/dashboard', title: '学习仪表盘', permission: 'edu:dashboard:view' },
+  { path: '/education/dashboard', title: '学习仪表盘', permission: 'edu:dashboard:view', scope: 'student' },
   { path: '/education/course', title: '课程中心', permission: 'edu:course:list' },
   { path: '/education/curriculum', title: '培养方案', permission: 'edu:curriculum:list' },
-  { path: '/education/planner', title: '选课规划', permission: 'edu:plan:list' },
-  { path: '/education/records', title: '我的成绩', permission: 'edu:record:list' },
-  { path: '/education/teaching', title: '教师授课', permission: 'edu:offering:list' },
-  { path: '/education/skill', title: '技能画像', permission: 'edu:skill:view' },
+  { path: '/education/planner', title: '选课规划', permission: 'edu:plan:list', scope: 'student' },
+  { path: '/education/records', title: '我的成绩', permission: 'edu:record:list', scope: 'student' },
+  { path: '/education/teaching', title: '教师授课', permission: 'edu:offering:list', scope: 'teacher' },
+  { path: '/education/skill', title: '技能画像', permission: 'edu:skill:view', scope: 'student' },
   { path: '/education/analytics', title: '学情分析', permission: 'edu:analytics:view' },
   { path: '/education/advisor', title: '导师看板', permission: 'edu:advisor:view' }
 ]
@@ -69,11 +75,23 @@ const router = useRouter()
 
 const isAdmin = computed<boolean>(() => userStore.roles.includes('admin'))
 const isStudent = computed<boolean>(() => userStore.roles.includes('STUDENT'))
+const isTeacher = computed<boolean>(() => userStore.roles.includes('TEACHER'))
 
 const links = computed<ShellLink[]>(() => {
   // 必须用若依的 auth.hasPermi 判断：超级管理员拿到的是通配权限 "*:*:*"，
   // 直接写 permissions.includes('*') 会判假，导致 admin 的整条导航栏为空。
-  return ALL_LINKS.filter((link) => !link.permission || auth.hasPermi(link.permission))
+  return ALL_LINKS.filter((link) => {
+    if (link.permission && !auth.hasPermi(link.permission)) return false
+    // 管理员沿用「通配权限即全量菜单」的习惯，不做角色裁剪
+    if (!link.scope || isAdmin.value) return true
+    return link.scope === 'student' ? isStudent.value : isTeacher.value
+  })
+})
+
+/** 品牌区点击目标：教师落到自己的授课页，其它角色落到第一个可见项 */
+const homePath = computed<string>(() => {
+  if (isTeacher.value && !isStudent.value && !isAdmin.value) return '/education/teaching'
+  return links.value[0]?.path ?? '/index'
 })
 
 const displayName = computed<string>(() => userStore.nickName || userStore.name || '未登录')
