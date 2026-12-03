@@ -263,7 +263,7 @@ table.matrix tr:hover td{background:#f8f9ff}
 /* Internship preparation */
 .intern-card{position:relative;overflow:visible}
 .intern-source{font-size:13px;color:var(--text2);font-weight:700;margin-top:4px}
-.intern-board{display:grid;grid-template-columns:260px minmax(0,1fr) 390px;gap:18px;margin-top:22px;align-items:start}
+.intern-board{display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr) minmax(260px,390px);gap:18px;margin-top:22px;align-items:start}
 .intern-cats{border:1px solid var(--border);background:#fff;border-radius:8px;overflow:hidden;display:flex;flex-direction:column}
 .intern-cats-title{padding:14px 16px;font-size:16px;color:var(--text2);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-shrink:0}
 .intern-cats-title .page-arrows{display:flex;gap:4px;align-items:center;user-select:none}
@@ -302,10 +302,12 @@ table.matrix tr:hover td{background:#f8f9ff}
 .intern-course-code{font-size:12px;color:var(--accent);font-weight:850;white-space:nowrap}
 .intern-course-title{font-size:13px;line-height:1.35;color:var(--text2);font-weight:650}
 .intern-empty{font-size:13px;color:var(--text3);font-weight:700;padding:10px 0}
-@media(min-width:1101px){
-  #section-intern-prep{width:min(calc(100vw - 64px),1436px);margin-left:calc(-300px - 32px)}
-  #section-intern-prep .intern-board{grid-template-columns:300px minmax(0,1fr) 430px}
-}
+/* 旧原型在宽屏下把实习卡片「拉通整页」：width:min(100vw-64px,1436px) + margin-left:-332px，
+   让卡片从左侧栏（课程浏览器 / Your Study Headway）下方跨到整页宽度。
+   但那只是视觉上的跨列，格子仍属于中栏：中栏上方内容一旦比左栏矮，卡片就会上移、
+   直接盖住 Your Study Headway。这里改成留在中栏内（长度=中栏宽度），彻底消除重叠；
+   将来真的接上实习数据后，若仍需通栏，应把卡片挪成 .main 的直接子元素并设
+   grid-column:1/-1，而不是用负边距。 */
 @media(max-width:1120px){.intern-board{grid-template-columns:1fr}.intern-hover-skills{grid-template-columns:1fr}.intern-detail{min-height:0}.intern-keyword-panel{min-height:0}}
 
 /* GPA chart */
@@ -373,7 +375,9 @@ table.matrix tr:hover td{background:#f8f9ff}
 .headway-elective-pool .headway-course{flex-wrap:wrap;margin-top:4px}
 .headway-elective-pool .hc-status{max-width:100%;flex-shrink:1;white-space:normal}
 #headway-path,#headway-declaration{display:block;max-width:100%;margin:6px 0 10px}
-/* Headway content scroll container — capped to avoid overlapping intern-prep section */
+/* Headway content scroll container。
+   max-height 由 updateHeadwayMaxHeight() 按视口高度算，只是让这张窄栏卡片不要无限长；
+   与实习卡片的重叠已由「实习卡片留在中栏」消除，不再靠这个高度去撑开左栏。 */
 #headway-content{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
 #headway-content::-webkit-scrollbar{width:5px}
 #headway-content::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
