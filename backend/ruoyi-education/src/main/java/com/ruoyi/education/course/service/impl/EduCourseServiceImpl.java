@@ -68,20 +68,47 @@ public class EduCourseServiceImpl implements IEduCourseService
         {
             throw new ServiceException("课程代码不能为空");
         }
-        return courseMapper.selectCourseByCode(code.trim());
+        String trimmed = code.trim();
+        EduCourse course = courseMapper.selectCourseByCode(trimmed);
+        if (course == null)
+        {
+            // SIS 里的展示写法是「CSC 1001」，edu_course.code 存的是紧凑形式（CSC1001）。
+            // 学生端课程详情链接 / 转录导入都可能带着空格过来，这里再按紧凑形式兜底一次，
+            // 否则请求会被当成「课程不存在」——详情页于是整页空白。
+            String compact = compactCourseCode(trimmed);
+            if (!compact.equals(trimmed))
+            {
+                course = courseMapper.selectCourseByCode(compact);
+            }
+        }
+        return course;
+    }
+
+    /**
+     * 课程代码归一化：去掉所有空白并转大写。
+     *
+     * <p>写入与查询共用同一套规则，避免「CSC 1001」和「CSC1001」在库里变成两门课。</p>
+     */
+    private static String compactCourseCode(String code)
+    {
+        return code == null ? "" : code.replaceAll("\\s+", "").toUpperCase();
     }
 
     @Override
     public List<EduCourse> selectCourseByCodes(List<String> codes)
     {
-        List<String> normalized = new ArrayList<>();
+        Set<String> normalized = new LinkedHashSet<>();
         if (codes != null)
         {
             for (String code : codes)
             {
                 if (StringUtils.isNotEmpty(code))
                 {
-                    normalized.add(code.trim());
+                    String compact = compactCourseCode(code);
+                    if (StringUtils.isNotEmpty(compact))
+                    {
+                        normalized.add(compact);
+                    }
                 }
             }
         }
@@ -89,7 +116,7 @@ public class EduCourseServiceImpl implements IEduCourseService
         {
             return new ArrayList<>();
         }
-        return courseMapper.selectCourseByCodes(normalized);
+        return courseMapper.selectCourseByCodes(new ArrayList<>(normalized));
     }
 
     @Override
@@ -99,7 +126,7 @@ public class EduCourseServiceImpl implements IEduCourseService
         {
             throw new ServiceException("课程信息不能为空");
         }
-        String code = StringUtils.trim(course.getCode());
+        String code = compactCourseCode(course.getCode());
         if (StringUtils.isEmpty(code))
         {
             throw new ServiceException("课程代码不能为空");
@@ -124,7 +151,7 @@ public class EduCourseServiceImpl implements IEduCourseService
         {
             throw new ServiceException("课程不存在");
         }
-        String code = StringUtils.trim(course.getCode());
+        String code = compactCourseCode(course.getCode());
         if (StringUtils.isEmpty(code))
         {
             throw new ServiceException("课程代码不能为空");

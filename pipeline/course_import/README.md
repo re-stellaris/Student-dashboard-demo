@@ -63,6 +63,20 @@ unique key — it never writes broken SQL silently.
 declared lengths and decimal precision are copied into the generator
 (`TABLE_COLUMNS`) and are what truncation/`NULL` handling is based on.
 
+### 课程简介的中文兜底
+
+`edu_course.description_zh` 取 SIS 大纲的 `description_chinese`；该课程没有大纲
+（`outline_status = ghost_outline_unavailable`）时，退回课程目录的
+`detail_description`。两列在 `sis_course_outlines_export.xlsx` 的 `All Courses`
+页里同时存在：1814 行两者都有值（内容一致或只有个别措辞差异，大纲版本更详细，
+因此仍以大纲为准），1536 行只有 `detail_description`。
+
+不这样做的话，1606 门无大纲课程在 `/student/course/{code}` 上课程简介整块为空
+（2026-11 修复）。`detail_description` 属于可缺列：老版本导出没有这一列时生成本
+身不会失败，只是这些课程没有中文简介。当前覆盖率见
+`seed-report.json` 的 `courses.description_zh_from_outline /
+description_zh_from_catalogue / description_zh_missing`。
+
 ## Outputs
 
 | migration | tables | rows (current inputs) |

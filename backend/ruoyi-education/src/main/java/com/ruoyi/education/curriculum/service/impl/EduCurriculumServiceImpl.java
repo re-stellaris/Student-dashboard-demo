@@ -251,6 +251,20 @@ public class EduCurriculumServiceImpl implements IEduCurriculumService
     }
 
     /**
+     * 课程代码归一化：去掉所有空白并转大写（{@code CSC 1001} → {@code CSC1001}）。
+     *
+     * <p>{@code edu_curriculum_item.course_code} 是课程代码快照，用来和成绩单、学习计划
+     * 里的课程对齐；保留空格会让同一门课在两边对不上。</p>
+     *
+     * @param code 原始课程代码
+     * @return 归一化后的课程代码（入参为空时返回空串）
+     */
+    private static String normalizeCourseCode(String code)
+    {
+        return code == null ? "" : code.replaceAll("\\s+", "").toUpperCase();
+    }
+
+    /**
      * 校验并规整培养方案条目入参
      *
      * @param curriculumId 培养方案ID
@@ -285,7 +299,9 @@ public class EduCurriculumServiceImpl implements IEduCurriculumService
             EduCurriculumItem row = new EduCurriculumItem();
             row.setCurriculumId(curriculumId);
             row.setCourseId(item.getCourseId());
-            row.setCourseCode(StringUtils.trim(item.getCourseCode()));
+            // 课程代码快照统一成紧凑大写（CSC1001）：手填的「CSC 1001」会让这条方案条目
+            // 永远匹配不上成绩单/规划里的课程代码，学生明明修过了也显示未完成。
+            row.setCourseCode(normalizeCourseCode(item.getCourseCode()));
             row.setRequirementType(requirementType);
             row.setSection(item.getSection());
             row.setStream(item.getStream());

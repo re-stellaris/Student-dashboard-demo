@@ -26,7 +26,7 @@
 |---|---|---|---|
 | GET | `/edu/courses/list` | 分页查询课程。参数：`code`、`title`、`school`、`category`、`level`、`hasOutline` | 登录 |
 | GET | `/edu/courses/{courseId}` | 课程详情 | 登录 |
-| GET | `/edu/courses/byCode/{code}` | 按课程代码查询（转录/规划补全用） | 登录 |
+| GET | `/edu/courses/byCode/{code}` | 按课程代码查询（课程详情页、转录/规划补全用）。`code` **忽略大小写与空白**：`CSC 1001`、`csc1001`、`CSC1001` 命中同一门课；未命中时 `data` 为 `null`（不是 404） | 登录 |
 | POST | `/edu/courses` | 新增课程 | `edu:course:add` |
 | PUT | `/edu/courses` | 修改课程 | `edu:course:edit` |
 | DELETE | `/edu/courses/{courseIds}` | 删除课程（逗号分隔 ID） | `edu:course:remove` |
@@ -37,6 +37,19 @@
 | GET | `/edu/courses/{courseId}/comments` | 课程讨论区留言，新的在前（分页）；每条含 `mine` 表示当前用户是否为作者。**服务端共享，跨设备可见**（取代旧 localStorage） | 登录 |
 | POST | `/edu/courses/{courseId}/comments` | 发表留言，body：`{"content":"..."}`；正文去空白后 1~1000 字，作者取自登录态 | 登录 |
 | DELETE | `/edu/courses/comments/{commentId}` | 删除留言：仅作者本人或管理员；越权与不存在返回同一提示 | 登录 |
+
+### 1.1 课程简介字段（`descriptionZh` / `descriptionEn`）
+
+`/edu/courses/{courseId}` 与 `/edu/courses/byCode/{code}` 返回的简介字段规则：
+
+| 字段 | 来源 | 覆盖情况（当前种子） |
+|---|---|---|
+| `descriptionZh` | SIS 大纲的 `description_chinese`；该课程无大纲时退回课程目录摘要 `detail_description` | 3352 / 3425 |
+| `descriptionEn` | SIS 大纲的 `description_english` | 1816 / 3425（无大纲课程 SIS 不提供英文简介） |
+
+- 两者都可能为 `null`（当前 73 门课程在 SIS 既无大纲也无目录摘要），前端必须显示空态而不是留白。
+- 学生端 `/student/course/:code` 按界面语言择一显示：英文界面优先 `descriptionEn`、缺失时回落中文并给出“仅有中文简介”提示。
+- 取值在生成阶段完成，运行时不做二次合并，避免同一门课在两个接口里简介不一致。
 
 ## 2. 培养方案（curriculum）
 
@@ -357,6 +370,8 @@
 2. `termCode` 必须命中 `edu_term.term_code`，否则该行跳过并计入 `unknownTerms`。
 3. `courseCode` 未命中 `edu_course.code`：允许插入（`course_id = null`，保留
    `course_code` / `course_title` 快照），并计入 `unknownCourses`。
+   匹配前先归一化：**去掉所有空白并转大写**（`CSC 1001` / `csc1001` → `CSC1001`）；
+   `termCode` 只去首尾空白（`2022-23 Term 1` 这类写法由前端 `normalizeTermCode` 转成 `2022-23-1`）。
 4. 同一 `(student_id, course_code, term_id)` 已存在时：
    - 原记录 `source = 'TRANSCRIPT_UPLOAD'` → **更新**；
    - 否则（`SIS_IMPORT` / `DEMO` / 手工录入）→ **不覆盖**，计入 `skipped` 并给出中文原因。

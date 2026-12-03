@@ -607,6 +607,19 @@ def header_index(header: list[str], name: str) -> int:
         raise SystemExit(f"missing column {name!r} in header {header!r}") from None
 
 
+def optional_header_index(header: list[str], name: str) -> int:
+    """Like header_index but returns -1 when the column is absent.
+
+    Used for columns that only exist in newer SIS exports, so an older export
+    degrades to "no data" instead of failing the whole run.
+    """
+    lowered = [h.strip().lower() for h in header]
+    try:
+        return lowered.index(name.strip().lower())
+    except ValueError:
+        return -1
+
+
 # ---------------------------------------------------------------------------
 # 3. INSERT rendering with per-table chunking
 # ---------------------------------------------------------------------------
@@ -768,6 +781,9 @@ def load_catalogue(titles: dict[str, dict]) -> tuple[list[dict], dict]:
         "description_english", "description_chinese", "prerequisites", "co_requisites",
         "terms_status", "offered_terms",
     )}
+    # 课程目录摘要：SIS 导出里 detail_description 覆盖到几乎所有课程，
+    # 而 description_chinese 只在大纲存在时才有值，所以它作为中文简介的兜底。
+    idx["detail_description"] = optional_header_index(header, "detail_description")
 
     stats = {
         "source_rows": len(rows) - 1,
@@ -780,6 +796,9 @@ def load_catalogue(titles: dict[str, dict]) -> tuple[list[dict], dict]:
         "title_en_missing": 0,
         "category_counts": {},
         "outline_status_counts": {},
+        "description_zh_from_outline": 0,
+        "description_zh_from_catalogue": 0,
+        "description_zh_missing": 0,
     }
     category_counts: dict[str, int] = {}
     outline_counts: dict[str, int] = {}
@@ -790,8 +809,10 @@ def load_catalogue(titles: dict[str, dict]) -> tuple[list[dict], dict]:
     seen: dict[str, int] = {}
     for raw in rows[1:]:
         def cell(name: str):
-            position = idx[name]
-            return raw[position] if position < len(raw) else None
+            position = idx.get(name, -1)
+            if position < 0 or position >= len(raw):
+                return None
+            return raw[position]
 
         raw_code = clean_text(cell("course_code"))
         if not raw_code:
@@ -835,6 +856,21 @@ def load_catalogue(titles: dict[str, dict]) -> tuple[list[dict], dict]:
         outline_status = clean_text(cell("status"))
         outline_counts[outline_status] = outline_counts.get(outline_status, 0) + 1
 
+        # 中文简介：优先用 SIS 大纲的 description_chinese，缺失时退回课程目录的
+        # detail_description。两者同时存在时内容基本一致（只有少量措辞差异），
+        # 所以兜底不会覆盖更详细的大纲文本。
+        # 2026-11 之前这里只读 description_chinese，导致 1606 门「无大纲」课程
+        # 在 /student/course/:code 上课程简介整块为空。
+        description_zh = clean_text(cell("description_chinese"))
+        if description_zh:
+            stats["description_zh_from_outline"] += 1
+        else:
+            description_zh = clean_text(cell("detail_description"))
+            if description_zh:
+                stats["description_zh_from_catalogue"] += 1
+            else:
+                stats["description_zh_missing"] += 1
+
         courses.append({
             "code": raw_code,
             "code_key": key,
@@ -856,7 +892,7 @@ def load_catalogue(titles: dict[str, dict]) -> tuple[list[dict], dict]:
             "offered_terms": clean_text(cell("offered_terms")),
             "prereq_text": clean_text(cell("prerequisites")),
             "coreq_text": clean_text(cell("co_requisites")),
-            "description_zh": clean_text(cell("description_chinese")),
+            "description_zh": description_zh,
             "description_en": clean_text(cell("description_english")),
             "status": "0",
             "del_flag": "0",

@@ -135,7 +135,7 @@ public final class TranscriptImportPlanner
                 continue;
             }
 
-            String courseCode = normalizeCode(row.getCourseCode());
+            String courseCode = normalizeCourseCode(row.getCourseCode());
             String termCode = normalizeCode(row.getTermCode());
 
             // 规则 3 前置：课程代码是唯一键的一部分，为空无法写入
@@ -218,10 +218,29 @@ public final class TranscriptImportPlanner
     }
 
     /**
-     * 归一化课程代码 / 学期代码：去首尾空格并转大写
+     * 归一化课程代码：去掉**所有**空白并转大写（{@code CSC 1001} → {@code CSC1001}）。
      *
-     * <p>edu_course.code、edu_term.term_code 在库里均为大写形态，前端解析结果常带空格或小写，
-     * 归一化后再匹配，避免同一条数据因为大小写产生「未知课程」。</p>
+     * <p>SIS 的展示写法带空格，而 {@code edu_course.code} 不带；只做 trim 会让这类行
+     * 匹配不到课程目录，落库成 {@code course_id = null} 的「未知课程」，学分进度、
+     * 先修判定都认不出这门课。前端解析器已经去过空白，这里再兜一次，覆盖直接调 API 的场景。</p>
+     *
+     * @param value 原始值
+     * @return 归一化结果（入参为 null 时返回空串）
+     */
+    public static String normalizeCourseCode(String value)
+    {
+        if (value == null)
+        {
+            return "";
+        }
+        return value.replaceAll("\\s+", "").toUpperCase(Locale.ROOT);
+    }
+
+    /**
+     * 归一化学期代码：去首尾空格并转大写
+     *
+     * <p>{@code edu_term.term_code} 形如 {@code 2022-23-1}，前后空白是小问题；学期代码里的
+     * 空格可能是 {@code Term 1} 的一部分，因此这里只 trim，不做去空白。</p>
      *
      * @param value 原始值
      * @return 归一化结果（入参为 null 时返回空串）

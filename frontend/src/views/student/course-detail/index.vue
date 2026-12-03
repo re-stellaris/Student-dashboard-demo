@@ -71,9 +71,14 @@
             </div>
           </div>
 
-          <div v-if="descriptionText" class="section">
+          <!-- 课程简介：SIS 大纲优先，缺大纲时用课程目录摘要兜底；两者都没有才显示空态 -->
+          <div class="section">
             <h2>{{ t('description') }}</h2>
-            <div class="text-block">{{ descriptionText }}</div>
+            <template v-if="descriptionText">
+              <div class="text-block">{{ descriptionText }}</div>
+              <div v-if="descriptionLanguageNote" class="desc-note">{{ descriptionLanguageNote }}</div>
+            </template>
+            <div v-else class="desc-empty">{{ t('noDescription') }}</div>
           </div>
 
           <!-- 先修要求：保留原 SIS 原文，并按 groupNo 分组展示（组内 AND、组间 OR） -->
@@ -319,10 +324,23 @@ const I18N: Record<Lang, Dict> = {
     level: 'Level',
     outline: 'Outline',
     outlineOk: 'SIS outline available',
+    outlineMissing: 'SIS outline unavailable',
     info: 'Course Information',
     academicOrg: 'Academic Org',
+    school: 'School',
+    category: 'Category',
+    catMajor: 'Major course',
+    catGenEd: 'General Education',
+    catEnglish: 'English',
+    catChinese: 'Chinese',
+    catIT: 'IT',
+    catPE: 'PE',
+    catOther: 'Other',
     gradeType: 'Grade Type',
     description: 'Description',
+    noDescription: 'No description is available for this course yet.',
+    descriptionZhOnly: 'Chinese description only — SIS provides no English outline for this course.',
+    descriptionEnOnly: 'English description only — SIS provides no Chinese outline for this course.',
     prerequisites: 'Prerequisites',
     coReq: 'Co-requisites',
     components: 'Course Components',
@@ -366,10 +384,23 @@ const I18N: Record<Lang, Dict> = {
     level: '级别',
     outline: '大纲',
     outlineOk: '已有 SIS 课程大纲',
+    outlineMissing: 'SIS 大纲暂缺',
     info: '课程信息',
     academicOrg: 'Academic Org',
+    school: '开课学院',
+    category: '课程类别',
+    catMajor: '专业课程',
+    catGenEd: '通识课程',
+    catEnglish: '英语课程',
+    catChinese: '中文课程',
+    catIT: '信息技术',
+    catPE: '体育课程',
+    catOther: '其他',
     gradeType: '成绩类型',
     description: '课程描述',
+    noDescription: '暂无课程简介。',
+    descriptionZhOnly: '仅有中文简介：该课程 SIS 未提供英文大纲。',
+    descriptionEnOnly: '仅有英文简介：该课程 SIS 未提供中文大纲。',
     prerequisites: '先修要求',
     coReq: '并修要求',
     components: '课程组件',
@@ -413,10 +444,23 @@ const I18N: Record<Lang, Dict> = {
     level: '級別',
     outline: '大綱',
     outlineOk: '已有 SIS 課程大綱',
+    outlineMissing: 'SIS 大綱暫缺',
     info: '課程資訊',
     academicOrg: 'Academic Org',
+    school: '開課學院',
+    category: '課程類別',
+    catMajor: '專業課程',
+    catGenEd: '通識課程',
+    catEnglish: '英語課程',
+    catChinese: '中文課程',
+    catIT: '資訊科技',
+    catPE: '體育課程',
+    catOther: '其他',
     gradeType: '成績類型',
     description: '課程描述',
+    noDescription: '暫無課程簡介。',
+    descriptionZhOnly: '僅有中文簡介：該課程 SIS 未提供英文大綱。',
+    descriptionEnOnly: '僅有英文簡介：該課程 SIS 未提供中文大綱。',
     prerequisites: '先修要求',
     coReq: '並修要求',
     components: '課程組件',
@@ -509,8 +553,6 @@ const codeParam = computed<string>(() => {
   return String(value ?? '').trim()
 })
 
-const storageKey = computed<string>(() => 'course_comments_' + codeParam.value.replace(/\s+/g, '_'))
-
 /* =====================================================================
  * 课程展示字段
  * ===================================================================== */
@@ -567,26 +609,64 @@ const metaTags = computed<MetaTag[]>(() => {
   push('subject', subjectShort(target))
   push('units', target.credits === null || target.credits === undefined ? '' : String(target.credits))
   push('level', target.level === null || target.level === undefined ? '' : String(target.level))
-  if (hasOutline.value) push('outline', t('outlineOk'))
+  push('outline', hasOutline.value ? t('outlineOk') : t('outlineMissing'))
   return tags
 })
+
+/** 课程类别是后端枚举（Major/GenEd/English/Chinese/IT/PE/Other），这里做三语展示 */
+function categoryLabel(category: string | undefined): string {
+  const key = String(category ?? '').trim()
+  if (!key) return '-'
+  const mapping: Record<string, string> = {
+    Major: 'catMajor',
+    GenEd: 'catGenEd',
+    English: 'catEnglish',
+    Chinese: 'catChinese',
+    IT: 'catIT',
+    PE: 'catPE',
+    Other: 'catOther'
+  }
+  const i18nKey = mapping[key]
+  return i18nKey ? t(i18nKey) : key
+}
 
 const infoCells = computed<InfoCell[]>(() => {
   const target = course.value
   if (!target) return []
-  return [
-    { label: t('academicOrg'), value: valueOrDash(target.academicOrg || target.school) },
-    { label: t('gradeType'), value: valueOrDash(target.gradingBasis) }
+  const academicOrg = String(target.academicOrg ?? '').trim()
+  const school = String(target.school ?? '').trim()
+  const cells: InfoCell[] = [
+    { label: t('academicOrg'), value: valueOrDash(academicOrg || school) },
+    { label: t('gradeType'), value: valueOrDash(target.gradingBasis) },
+    { label: t('category'), value: categoryLabel(target.category) }
   ]
+  // 开课学院与教学组织在种子数据里 99% 相同，重复时不再占一格
+  if (school && school !== academicOrg) {
+    cells.push({ label: t('school'), value: school })
+  }
+  return cells
 })
 
 const descriptionText = computed<string>(() => {
   const target = course.value
   if (!target) return ''
-  const english = target.descriptionEn ?? ''
-  const chinese = target.descriptionZh ?? ''
-  const text = lang.value === 'en' ? english || chinese : chinese || english
-  return String(text).trim()
+  const english = String(target.descriptionEn ?? '').trim()
+  const chinese = String(target.descriptionZh ?? '').trim()
+  return lang.value === 'en' ? english || chinese : chinese || english
+})
+
+/**
+ * 只有中文简介时给英文界面一句说明：
+ * 无大纲课程在 SIS 里只有中文目录简介，不给提示会被当成「英文没翻译」。
+ */
+const descriptionLanguageNote = computed<string>(() => {
+  const target = course.value
+  if (!target) return ''
+  const english = String(target.descriptionEn ?? '').trim()
+  const chinese = String(target.descriptionZh ?? '').trim()
+  if (!english && chinese && lang.value === 'en') return t('descriptionZhOnly')
+  if (!chinese && english && lang.value !== 'en') return t('descriptionEnOnly')
+  return ''
 })
 
 const prereqRawText = computed<string>(() => String(course.value?.prereqText ?? '').trim())
@@ -964,10 +1044,34 @@ async function loadComments(courseId: number): Promise<void> {
   }
 }
 
+/**
+ * 旧原型把留言存在 localStorage，键名是 `course_comments_<code>`。
+ * 历史上 code 既可能是 `CSC1001`，也可能是带空格的 `CSC 1001`（空格被换成下划线），
+ * 所以迁移时三种写法都要找一遍，否则老留言会像“消失”了一样。
+ */
+const legacyStorageKeys = computed<string[]>(() => {
+  const raw = codeParam.value
+  const compact = raw.replace(/\s+/g, '')
+  const underscored = compact.replace(/^([A-Za-z]+)(\d)/, '$1_$2')
+  return Array.from(
+    new Set([
+      'course_comments_' + compact,
+      'course_comments_' + underscored,
+      'course_comments_' + raw.replace(/\s+/g, '_')
+    ])
+  )
+})
+
 async function migrateLegacyComments(courseId: number): Promise<void> {
+  for (const key of legacyStorageKeys.value) {
+    await migrateLegacyCommentsFromKey(courseId, key)
+  }
+}
+
+async function migrateLegacyCommentsFromKey(courseId: number, key: string): Promise<void> {
   let raw: string | null = null
   try {
-    raw = localStorage.getItem(storageKey.value)
+    raw = localStorage.getItem(key)
   } catch {
     return
   }
@@ -975,7 +1079,7 @@ async function migrateLegacyComments(courseId: number): Promise<void> {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed) || !parsed.length) {
-      localStorage.removeItem(storageKey.value)
+      localStorage.removeItem(key)
       return
     }
     for (const item of parsed as unknown[]) {
@@ -985,7 +1089,7 @@ async function migrateLegacyComments(courseId: number): Promise<void> {
       if (!text) continue
       await addCourseComment(courseId, text)
     }
-    localStorage.removeItem(storageKey.value)
+    localStorage.removeItem(key)
   } catch {
     // 迁移失败时保留本地键，下次再试
   }
@@ -1073,6 +1177,8 @@ watch(lang, (value) => {
 .lang-btn:hover{background:rgba(255,255,255,.1);color:#fff}
 .lang-btn.active{background:rgba(255,255,255,.24);color:#fff}
 .state-note{margin-top:8px;color:var(--text2)}
+.desc-note{margin-top:10px;font-size:12px;color:var(--text3);font-weight:700}
+.desc-empty{border:1px dashed var(--border);border-radius:10px;padding:14px 16px;background:var(--bg);color:var(--text3);font-size:13px;font-weight:700}
 .link-btn{cursor:pointer;background:none;border:none;font-family:inherit}
 .card-footer{margin-top:32px;text-align:center}
 .prereq-hint{color:var(--text3);font-size:12px;margin-top:10px}

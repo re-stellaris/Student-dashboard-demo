@@ -46,8 +46,8 @@
     {
       "path": "backend/sql/edu/V3__edu_seed_course.sql",
       "migration": "V3",
-      "size_bytes": 3642369,
-      "sha256": "e1fdde306978ed90d22a44fdcffd83978db984001c1b069a4672d53d57242947",
+      "size_bytes": 4156342,
+      "sha256": "9057576b21594d7313000ff7d77426074904891a38a5fc960c0ca8db9c568169",
       "statements": 28,
       "rows": {
         "edu_course": 3425,
@@ -306,7 +306,10 @@
       "ghost_outline_unavailable": 1606,
       "no_current_detail": 3,
       "saved_outline": 1816
-    }
+    },
+    "description_zh_from_outline": 1816,
+    "description_zh_from_catalogue": 1536,
+    "description_zh_missing": 73
   },
   "prerequisites": {
     "texts_total": 1375,

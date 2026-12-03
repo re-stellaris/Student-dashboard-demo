@@ -70,6 +70,25 @@ class TranscriptImportPlannerTest
     }
 
     @Test
+    void spacedCourseCodeStillMatchesCatalogue()
+    {
+        // SIS 展示写法带空格；只 trim 的归一化会让这一行落成 course_id=null 的「未知课程」
+        FakeLookup lookup = new FakeLookup();
+        lookup.addTerm("2022-23-1", TERM_2022_1);
+        lookup.addCourse("CSC3100", 100597L, "数据结构", "3.00", "Major");
+
+        TranscriptImportPlan plan = TranscriptImportPlanner.plan(
+                Arrays.asList(row("  csc 3100 ", "2022-23-1", "A")), lookup);
+
+        assertEquals(1, plan.getInserted());
+        assertTrue(plan.getUnknownCourses().isEmpty());
+        PlannedRow planned = plan.getRows().get(0);
+        assertEquals("CSC3100", planned.getCourseCode());
+        assertEquals(100597L, planned.getCourseId());
+        assertEquals("数据结构", planned.getCourseTitle());
+    }
+
+    @Test
     void repeatImportOfSameBatchIsIdempotentAndUpdates()
     {
         FakeLookup lookup = new FakeLookup();

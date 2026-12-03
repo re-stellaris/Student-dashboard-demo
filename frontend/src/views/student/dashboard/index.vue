@@ -1394,13 +1394,16 @@ function termMatches(course: EduCourse): boolean {
 }
 
 function courseHref(code: string): string {
-  return '/student/course/' + encodeURIComponent(normalizeCode(code))
+  // 路由参数必须用紧凑代码（CSC1001）：edu_course.code 不带空格，
+  // 而界面展示习惯写成「CSC 1001」。带空格的参数会被后端当成另一门课，
+  // 详情页于是显示「未找到课程」、课程介绍整块为空。
+  return '/student/course/' + encodeURIComponent(compactCode(code))
 }
 
 function openCourse(code?: string | null): void {
-  const normalized = normalizeCode(code)
-  if (!normalized) return
-  router.push(courseHref(normalized)).catch(() => undefined)
+  const compact = compactCode(code)
+  if (!compact) return
+  router.push(courseHref(compact)).catch(() => undefined)
 }
 
 function jumpTo(id: string): void {

@@ -714,6 +714,10 @@ public class EduPlanningServiceImpl implements IEduPlanningService
     /**
      * 课程代码规范化：去空白、去空、去重，保持前端顺序。
      *
+     * <p>学生端展示的是「CSC 1001」，而 {@code edu_course.code} 存的是 {@code CSC1001}，
+     * 所以这里真的要把空白去掉（老实现只做了 trim，带空格的代码会全部落到
+     * {@code unmatchedCodes} 里，课程篮看起来“同步成功但课程没了”）。</p>
+     *
      * @param courseCodes 原始代码列表
      * @return 规范化后的代码列表
      */
@@ -726,10 +730,10 @@ public class EduPlanningServiceImpl implements IEduPlanningService
         LinkedHashSet<String> unique = new LinkedHashSet<>();
         for (String code : courseCodes)
         {
-            String trimmed = trimToNull(code);
-            if (trimmed != null)
+            String compact = trimToNull(code == null ? null : code.replaceAll("\\s+", "").toUpperCase());
+            if (compact != null)
             {
-                unique.add(trimmed);
+                unique.add(compact);
             }
         }
         return new ArrayList<>(unique);

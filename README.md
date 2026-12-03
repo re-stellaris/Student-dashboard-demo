@@ -277,5 +277,7 @@ python pipeline/course_import/build_edu_seed.py --all
 
 - 仅覆盖 SDS / SME 部分专业的演示规则；转学分、交换、豁免需人工录入。
 - 培养方案解析来自公开 Study Scheme，`total_credits` 等口径以教务最终要求为准。
+- 课程简介来自 SIS：有英文大纲的课程中英双份；无大纲课程只有中文目录摘要（3352/3425 门有中文简介，
+  其余 73 门在 SIS 里两者都没有，页面显示空态而不是留白），见 `docs/architecture/api-contract.md` §1.1。
 - 学校 SSO、跨设备加密同步、智能推荐、复杂学情分析均为**后续独立阶段**，需先获得授权与安全评审。
 - 详细逐项说明见 [`docs/architecture/migration-map.md`](docs/architecture/migration-map.md) 的「尚未完成」一节。
